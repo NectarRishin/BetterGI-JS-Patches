@@ -1,0 +1,443 @@
+diff --git a/lib/backStats.js b/lib/backStats.js
+index d3cd386..33cfdfe 100644
+--- a/lib/backStats.js
++++ b/lib/backStats.js
+@@ -1238,9 +1238,9 @@ ${Array.from(unmatchedMaterialNames).join(",")}
+ ${failureReasonLog}
+ `;
+ 
+-    const categoryFilePath = `history_record/${materialsCategory}.txt`; // 勾选【材料分类】的历史记录
+-    const overwriteFilePath = `overwrite_record/${materialsCategory}.txt`; // 所有的历史记录分类储存
+-    const latestFilePath = "latest_record.txt"; // 所有的历史记录集集合
++    const categoryFilePath = `${bpDir}/history_record/${materialsCategory}.txt`; // 勾选【材料分类】的历史记录
++    const overwriteFilePath = `${bpDir}/overwrite_record/${materialsCategory}.txt`; // 所有的历史记录分类储存
++    const latestFilePath = bpDir + "/latest_record.txt"; // 所有的历史记录集集合
+     if (pathingMode.onlyCategory) {
+     writeFile(categoryFilePath, logContent);
+     }
+diff --git a/lib/pathProcessor.js b/lib/pathProcessor.js
+index cc97e2b..20675f2 100644
+--- a/lib/pathProcessor.js
++++ b/lib/pathProcessor.js
+@@ -19,6 +19,7 @@ const MIN_PER_TIME_MULTIPLIER = 0.1;
+ const MAX_PER_TIME_MULTIPLIER = 10;
+ 
+ function findRefreshCD(resourceKey, CDCategories) {
++  if (resourceKey === '遗迹守卫') resourceKey = '遗迹机械';
+   for (const [categoryName, cdInfo] of Object.entries(CDCategories)) {
+     if (allowedCDCategories.length > 0 && !allowedCDCategories.includes(categoryName)) continue;
+     for (const [cdKey, cdItems] of Object.entries(cdInfo)) {
+@@ -160,7 +161,7 @@ async function processMonsterPathEntry(entry, context) {
+     let updatedFlattened = flattenedLowCountMaterials;
+ 
+     const hasExcessMaterial = materials.some(mat => excessMaterialNames.includes(mat));
+-    shouldRunAsNoRecord = noRecord || hasExcessMaterial;
++    shouldRunAsNoRecord = noRecord;
+ 
+     if (shouldRunAsNoRecord) {
+       if (currentMaterialName !== monsterName) {
+@@ -169,6 +170,7 @@ async function processMonsterPathEntry(entry, context) {
+         log.info(`${CONSTANTS.LOG_MODULES.PATH}noRecord模式：切换目标至怪物【${monsterName}】`);
+       }
+ 
++      if (!bpNeed(entry)) return context;
+       const timing = await executePathWithTiming(pathingFilePath, pathName, currentMaterialName, estimatedTime);
+       startTime = timing.startTime;
+       runTime = timing.runTime;
+@@ -187,17 +189,20 @@ async function processMonsterPathEntry(entry, context) {
+         }
+         currentMaterialName = monsterName;
+         const updatedLowCountMaterials = await MaterialPath(resourceCategoryMap, null, mode);
++        await bpRemember(updatedLowCountMaterials.flat(), false);
+         updatedFlattened = updatedLowCountMaterials
+           .flat()
+           .sort((a, b) => parseInt(a.count, 10) - parseInt(b.count, 10));
+         materialAccumulatedDifferences[monsterName] = {};
+       }
+ 
++      if (!bpNeed(entry)) return context;
+       const timing = await executePathWithTiming(pathingFilePath, pathName, currentMaterialName, estimatedTime);
+       startTime = timing.startTime;
+       runTime = timing.runTime;
+ 
+       const updatedLowCountMaterials = await MaterialPath(resourceCategoryMap, null, mode);
++        await bpRemember(updatedLowCountMaterials.flat(), false);
+       const flattenedUpdated = updatedLowCountMaterials.flat().sort((a, b) => a.count - b.count);
+ 
+       const materialCountDifferences = {};
+@@ -356,6 +361,7 @@ async function processNormalPathEntry(entry, context) {
+         log.info(`${CONSTANTS.LOG_MODULES.PATH}noRecord模式：切换目标至材料【${resourceName}】`);
+       }
+ 
++      if (!bpNeed(entry)) return context;
+       const timing = await executePathWithTiming(pathingFilePath, pathName, currentMaterialName, estimatedTime);
+       startTime = timing.startTime;
+       runTime = timing.runTime;
+@@ -374,17 +380,20 @@ async function processNormalPathEntry(entry, context) {
+         }
+         currentMaterialName = resourceName;
+         const updatedLowCountMaterials = await MaterialPath(resourceCategoryMap, null, mode);
++        await bpRemember(updatedLowCountMaterials.flat(), false);
+         updatedFlattened = updatedLowCountMaterials
+           .flat()
+           .sort((a, b) => parseInt(a.count, 10) - parseInt(b.count, 10));
+         materialAccumulatedDifferences[resourceName] = {};
+       }
+ 
++      if (!bpNeed(entry)) return context;
+       const timing = await executePathWithTiming(pathingFilePath, pathName, currentMaterialName, estimatedTime);
+       startTime = timing.startTime;
+       runTime = timing.runTime;
+ 
+       const updatedLowCountMaterials = await MaterialPath(resourceCategoryMap, null, mode);
++        await bpRemember(updatedLowCountMaterials.flat(), false);
+       const flattenedUpdated = updatedLowCountMaterials.flat().sort((a, b) => a.count - b.count);
+ 
+       const materialCountDifferences = {};
+@@ -815,6 +824,7 @@ async function processAllPaths(allPaths, CDCategories, materialCategoryMap, time
+ 
+     for (let i = 0; i < allPaths.length; i++) {
+       const entry = allPaths[i];
++      if (!bpNeed(entry)) continue;
+       if (state.cancelRequested) {
+         log.warn(`${CONSTANTS.LOG_MODULES.PATH}检测到手动终止指令，停止路径处理`);
+         break;
+diff --git a/main.js b/main.js
+index cc91e62..5a161ee 100644
+--- a/main.js
++++ b/main.js
+@@ -1,3 +1,73 @@
++// The scheduler injects "settings". Never replace it with the settings UI schema.
++const bpGroup = String(settings.BagProfile || "");
++if (!/^(账号A|账号B)(刷怪|采集)$/.test(bpGroup)) throw new Error("请从已绑定的配置组运行分组版背包统计。");
++const bpDir = "profile/" + bpGroup;
++const bpGoals = new Map();
++const bpCounts = new Map();
++for (const item of String(settings.BagGoals || "").trim().split(/\s+/).filter(Boolean)) {
++    const pair = /^([^=\s]+)=([1-9]\d{0,3})$/.exec(item);
++    if (!pair || bpGoals.has(pair[1])) throw new Error("无效或重复的库存目标 " + item);
++    bpGoals.set(pair[1], Number(pair[2]));
++}
++function bpLow(name) {
++    return bpGoals.has(name) && bpCounts.has(name) && bpCounts.get(name) < bpGoals.get(name);
++}
++async function bpRemember(rows, reset) {
++    if (reset) bpCounts.clear(); else bpObserve(rows, false);
++    for (const row of rows) {
++        if (!bpGoals.has(row.name)) continue;
++        const value = String(row.count).trim();
++        if (/^[0-9]+$/.test(value)) {
++            bpCounts.set(row.name, Number(value));
++            log.info("[" + bpGroup + "] " + row.name + "  " + value + " / " + bpGoals.get(row.name) + (bpLow(row.name) ? "  待补" : "  已达标"));
++        } else {
++            bpCounts.delete(row.name);
++            log.warn("[" + bpGroup + "] " + row.name + " 数量不明，本轮不因此项启动路线");
++        }
++    }
++    if (reset) for (const key of bpGoals.keys()) {
++        if (!bpCounts.has(key)) log.warn("[" + bpGroup + "] 未读到 " + key + " 的有效数量");
++    }
++}
++const bpObserved = new Map();
++function bpObserve(rows, finalScan) {
++    if (finalScan) bpObserved.clear();
++    for (const row of rows) {
++        if (!bpGoals.has(row.name)) continue;
++        const v = String(row.count).trim();
++        if (/^[0-9]+$/.test(v)) bpObserved.set(row.name, Number(v));
++        else bpObserved.delete(row.name);
++    }
++}
++async function bpSummary(failed) {
++    if (!bpGoals.size || String(settings.BagGoalNotify).toLowerCase() !== "true") return;
++    const low = [], unknown = [], done = [];
++    for (const [name, goal] of bpGoals) {
++        if (!bpObserved.has(name)) { unknown.push("? " + name + " 未识别 / " + goal); continue; }
++        const n = bpObserved.get(name);
++        const line = name + " " + n + "/" + goal;
++        if (n < goal) low.push(line + " 差" + (goal - n));
++        else done.push("✓ " + line);
++    }
++    const head = "【" + bpGroup + "】" + (failed ? "运行异常·最近读数" : "库存汇总") +
++        "\n达标 " + done.length + "/" + bpGoals.size + "　待补 " + low.length + "　未知 " + unknown.length;
++    const pages = [""];
++    for (const line of low.concat(unknown, done)) {
++        if (pages[pages.length - 1].length + line.length + head.length + 20 > 500) pages.push("");
++        pages[pages.length - 1] += "\n" + line;
++    }
++    for (let i = 0; i < pages.length; i++) {
++        const msg = head + (pages.length > 1 ? " (" + (i+1) + "/" + pages.length + ")" : "") + pages[i];
++        try { await notification.Send(msg); log.info("[库存汇总] " + msg); }
++        catch (e) { log.warn("[库存汇总] 发送失败 " + e); }
++    }
++}
++function bpNeed(entry) {
++    if (entry.monsterName) return (monsterToMaterials[entry.monsterName] || []).some(bpLow);
++    return bpLow(entry.resourceName);
++}
++
++
+ // ==============================================
+ // 常量与配置（集中管理硬编码值）
+ // ==============================================
+@@ -5,12 +75,12 @@ const CONSTANTS = {
+   // 路径与目录配置
+   MATERIAL_CD_DIR: "materialsCD",
+   TARGET_TEXT_DIR: "targetText",
+-  PATHING_DIR: "pathing",
+-  RECORD_DIR: "pathing_record",
+-  NO_RECORD_DIR: "pathing_record/noRecord",
++  PATHING_DIR: "pathing/" + bpGroup,
++  RECORD_DIR: bpDir + "/pathing_record",
++  NO_RECORD_DIR: bpDir + "/pathing_record/noRecord",
+   IMAGES_DIR: "assets/images",
+   MONSTER_MATERIALS_PATH: "assets/Monster-Materials.txt",
+-  EXCESS_MATERIALS_PATH: "user/超量名单.txt",
++  EXCESS_MATERIALS_PATH: bpDir + "/超量名单.txt",
+   
+   // 解析与处理配置
+   MAX_PATH_DEPTH: 6, // 路径解析最大深度
+@@ -37,7 +107,7 @@ eval(file.readTextSync("lib/file.js"));
+ 
+ // 提前读取 settings.json 以便定义 debugLog
+ var settingsContent = file.readTextSync("settings.json");
+-var settings = JSON.parse(settingsContent);
++// Preserve the BetterGI scheduler settings object.
+ var debugLog = settings.debugLog || false;
+ 
+ eval(safeReadTextSync("lib/updateSettings.js"));
+@@ -208,7 +278,7 @@ function parseMonsterMaterials() {
+       if (monsterName && materials.length > 0) {
+         const monsterNames = monsterName.split('/').map(m => m.trim()).filter(m => m);
+         monsterNames.forEach(m => {
+-          monsterToMaterials[m] = materials;
++          monsterToMaterials[m] = [...new Set([...(monsterToMaterials[m] || []), ...materials])];
+         });
+         materials.forEach(mat => {
+           if (!materialToMonsters[mat]) {
+@@ -366,7 +436,7 @@ function isPathEntryExcluded(entry) {
+ // ==============================================
+ const pathingValue = Array.from(settings.Pathing || []);
+ const estimateMode = pathingValue.includes('【测算模式】');
+-const alchemyBalanceMode = pathingValue.includes('【合成台平衡】');
++const alchemyBalanceMode = false;
+ // 这里过滤掉不产生路径的开关项（测算/合成台平衡都是附带动作）
+ const pathingValueFiltered = pathingValue.filter(item => item !== '【测算模式】' && item !== '【合成台平衡】');
+ const hasCategory = pathingValueFiltered.includes('【扫描额外的分类】');
+@@ -448,7 +518,8 @@ const imageMapCache = new Map(); // 保持固定，不动态刷新
+ // ==============================================
+ // 特殊材料与超量判断
+ // ==============================================
+-const specialMaterials = [
++const specialMaterials = [];
++const bpUnscaledResources = [
+   "水晶块", "魔晶块", "星银矿石", "紫晶块", "萃凝晶", "虹滴晶", "铁块", "白铁块",
+   "精锻用魔矿", "精锻用良矿", "精锻用杂矿"
+ ];
+@@ -672,7 +743,7 @@ function filterLowCountMaterials(pathingMaterialCounts, materialCategoryMap, onl
+       if (specialMaterials.includes(item.name)) {
+         numCount = Math.floor(numCount / 10);
+       }
+-      return numCount < targetCount;
++      return bpLow(item.name);
+     })
+     .map(item => {
+       // 矿石数量处理（和超量判断的处理逻辑一致）
+@@ -920,6 +991,7 @@ async function generateAllPaths(pathingDir, targetResourceNames, cdMaterialNames
+     const allMaterialCounts = await MaterialPath(localMaterialCategoryMap, null, pathingMode);
+     const pathingMaterialCounts = allMaterialCounts;
+     const flatCounts = allMaterialCounts.flat();
++    bpObserve(flatCounts, false);
+ 
+     // 合成台平衡（Pathing【合成台平衡】）：扫描完背包后，把怪物三级材料自底向上"流通"，并就地把预测数量写回 flatCounts
+     if (pathingMode.alchemyBalance) {
+@@ -991,6 +1063,7 @@ async function generateAllPaths(pathingDir, targetResourceNames, cdMaterialNames
+     const allMaterialCounts = await MaterialPath(localMaterialCategoryMap, null, pathingMode);
+     pathingMaterialCounts = allMaterialCounts;
+     const flatCounts = allMaterialCounts.flat();
++    bpObserve(flatCounts, false);
+ 
+     // 合成台平衡（Pathing【合成台平衡】）：扫描完背包后，把怪物三级材料自底向上"流通"，并就地把预测数量写回 flatCounts
+     if (pathingMode.alchemyBalance) {
+@@ -1001,6 +1074,7 @@ async function generateAllPaths(pathingDir, targetResourceNames, cdMaterialNames
+ 
+     // 筛选低数量材料（同时生成超量名单）——使用投影后的 flatCounts，达标三级不再计为低数量
+     if (debugLog) log.info(`${CONSTANTS.LOG_MODULES.MONSTER}[怪物材料] 基于全量扫描结果筛选有效材料`);
++    await bpRemember(flatCounts, true);
+     const filteredMaterials = filterLowCountMaterials(flatCounts, localMaterialCategoryMap, pathingMode.onlyCategory);
+     const validMonsterMaterialNames = filteredMaterials.map(m => m.name);
+     if (debugLog) log.info(`${CONSTANTS.LOG_MODULES.MONSTER}[怪物材料] 筛选后有效材料：${validMonsterMaterialNames.join('、')}`);
+@@ -1300,7 +1374,7 @@ async function generateAllPaths(pathingDir, targetResourceNames, cdMaterialNames
+   localPathingMonsterMaterials.forEach(mat => ocrContext.pathingMonsterMaterials.add(mat));
+ 
+   // log.info(`${CONSTANTS.LOG_MODULES.PATH}[最终路径] 共${allPaths.length}条：${allPaths.map(p => basename(p.path))}`);
+-  return { allPaths: sortedPaths, pathingMaterialCounts, pathRecordCache };
++  return { allPaths: sortedPaths.filter(bpNeed), pathingMaterialCounts, pathRecordCache };
+ }
+ 
+ // ==============================================
+@@ -1435,6 +1509,8 @@ ${Object.entries(totalDifferences).map(([name, diff]) => `  ${name}: +${diff}个
+ // 主执行函数
+ // ==============================================
+ (async function () {
++  if (!bpGoals.size && !testBagFlip) { log.info('['+bpGroup+'] 未设置目标，跳过'); return; }
++  log.info('['+bpGroup+'] 库存目标 '+String(settings.BagGoals));
+   setGameMetrics(1920, 1080, 1);
+   await genshin.returnMainUi();
+ 
+@@ -1909,6 +1985,8 @@ ${Object.entries(totalDifferences).map(([name, diff]) => `  ${name}: +${diff}个
+     log.info(`${CONSTANTS.LOG_MODULES.MAIN}开始末次背包扫描，计算总差值`);
+     const finalMaterialCounts = await MaterialPath(materialCategoryMap, null, pathingPathingMode);
+     const flattenedFinal = finalMaterialCounts.flat();
++    bpObserve(flattenedFinal, true);
++    await bpRemember(flattenedFinal, false);
+     const finalCounts = flattenedFinal.reduce((acc, mat) => {
+       acc[mat.name] = parseInt(mat.count, 10) || 0;
+       return acc;
+@@ -1939,7 +2017,7 @@ ${Object.entries(totalDifferences).map(([name, diff]) => `  ${name}: +${diff}个
+     Object.entries(totalDifferences).forEach(([n, d]) => {
+       finalMsg += `  ${n}: ${d}个\n`;
+     });
+-    await sendNotificationInChunks(finalMsg, notification.Send);
++    if (String(settings.BagGoalNotify).toLowerCase() !== 'true') await sendNotificationInChunks(finalMsg, notification.Send);
+   }
+   })();
+ 
+@@ -1951,7 +2029,8 @@ ${Object.entries(totalDifferences).map(([name, diff]) => `  ${name}: +${diff}个
+   if (debugLog) log.info(`${CONSTANTS.LOG_MODULES.MAIN}任务列表已创建，共${tasks.length}个任务`);
+   
+   try {
+-    await Promise.allSettled(tasks);
++    const results = await Promise.allSettled(tasks);
++    if (!pathingMode.estimateMode) await bpSummary(results.some(r => r.status === 'rejected'));
+   } catch (error) {
+     log.error(`${CONSTANTS.LOG_MODULES.MAIN}执行任务时发生错误：${error.message}`);
+     state.cancelRequested = true;
+diff --git a/manifest.json b/manifest.json
+index 7c33d22..d1bace5 100644
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,23 +1 @@
+-{
+-  "manifest_version": 1,
+-  "name": "背包材料统计系统",
+-  "version": "2.77",
+-  "bgi_version": "0.55",
+-"description": "可统计背包养成道具、部分食物、素材的数量；根据设定数量、根据材料刷新CD执行挖矿、采集、刷怪等的路径。优势：\n+ 1. 自动判断材料CD，不需要管材料CD有没有好；\n+ 2. 可以随意添加路径，能自动排除低效、无效路径；\n+ 3. 有独立名单识别，不会交互路边的npc或是神像；可自定义识别名单，具体方法看【问题解答】增减识别名单\n+ 4. 有实时的弹窗模块，提供了常见的几种:路边信件、过期物品、月卡、调查;\n+ 5. 可识别爆满的路径材料，自动屏蔽；更多详细内容查看readme.md;可在我的主页下载 路径重命名 工具JS，给路径名批量添加检测码，方便识别。",
+-  "saved_files": [
+-    "pathing/",
+-    "history_record/",
+-    "overwrite_record/",
+-    "latest_record.txt",
+-    "user/",
+-    "pathing_record/"
+-  ],
+-  "authors": [
+-    {
+-        "name": "吉吉喵",
+-        "links": "https://github.com/JJMdzh"
+-    }
+-  ],
+-  "settings_ui": "settings.json",
+-  "main": "main.js"
+-}
+\ No newline at end of file
++{"manifest_version":1,"name":"背包材料统计系统 · 分组","version":"2.77","bgi_version":"0.55","description":"非官方分组修改版 · 以配置组的分项库存目标为准。原作者与版本见本清单。","saved_files":["pathing/","profile/","user/"],"authors":[{"name":"吉吉喵","links":"https://github.com/JJMdzh"}],"settings_ui":"settings.json","main":"main.js"}
+\ No newline at end of file
+diff --git "a/materialsCD/\351\207\207\351\233\206.txt" "b/materialsCD/\351\207\207\351\233\206.txt"
+index b2e1570..ef455e4 100644
+--- "a/materialsCD/\351\207\207\351\233\206.txt"
++++ "b/materialsCD/\351\207\207\351\233\206.txt"
+@@ -2,7 +2,7 @@
+ 
+ 24小时：24h狗粮，沉玉仙茗，风息花
+ 
+-46小时：小灯草，嘟嘟莲，落落莓，塞西莉亚花，慕风蘑菇，蒲公英籽，钩钩果，风车菊，霓裳花，清心，琉璃袋，琉璃百合，夜泊石，绝云椒椒，星螺，石珀，清水玉，海灵芝，鬼兜虫，绯樱绣球，鸣草，珊瑚真珠，晶化骨髓，血斛，天云草实，幽灯蕈，沙脂蛹，月莲，帕蒂沙兰，树王圣体菇，圣金虫，万相石，悼灵花，劫波莲，赤念果，苍晶螺，海露花，柔灯铃，子探测单元，湖光铃兰，幽光星星，虹彩蔷薇，初露之源，浪沫羽鳃，灼灼彩菊，肉龙掌，青蜜莓，枯叶紫英，微光角菌，云岩裂叶，琉鳞石，奇异的「牙齿」，冰雾花花朵，烈焰花花蕊，便携轴承，霜盏花，月落银，冬凌草，松珀香，空羽蛾，凝月泪滴，霜仙花，植绒草，金蕨，妖精绿艾，析晶褶伞
++46小时：毗波耶，小灯草，嘟嘟莲，落落莓，塞西莉亚花，慕风蘑菇，蒲公英籽，钩钩果，风车菊，霓裳花，清心，琉璃袋，琉璃百合，夜泊石，绝云椒椒，星螺，石珀，清水玉，海灵芝，鬼兜虫，绯樱绣球，鸣草，珊瑚真珠，晶化骨髓，血斛，天云草实，幽灯蕈，沙脂蛹，月莲，帕蒂沙兰，树王圣体菇，圣金虫，万相石，悼灵花，劫波莲，赤念果，苍晶螺，海露花，柔灯铃，子探测单元，湖光铃兰，幽光星星，虹彩蔷薇，初露之源，浪沫羽鳃，灼灼彩菊，肉龙掌，青蜜莓，枯叶紫英，微光角菌，云岩裂叶，琉鳞石，奇异的「牙齿」，冰雾花花朵，烈焰花花蕊，便携轴承，霜盏花，月落银，冬凌草，松珀香，空羽蛾，凝月泪滴，霜仙花，植绒草，金蕨，妖精绿艾，析晶褶伞
+ 
+ 72小时：
+ 
+diff --git a/settings.json b/settings.json
+index e63a9a4..bcfa0f1 100644
+--- a/settings.json
++++ b/settings.json
+@@ -1,8 +1,19 @@
+ [
+   {
+-    "name": "TargetCount",
++    "name": "BagProfile",
++    "type": "select",
++    "options": [
++      "账号A刷怪",
++      "账号A采集",
++      "账号B刷怪",
++      "账号B采集"
++    ],
++    "label": "选择与路线目录对应的分组标识。"
++  },
++  {
++    "name": "BagGoals",
+     "type": "input-text",
+-    "label": "js目录下默认扫描的文件结构：\n./📁BetterGI/📁User/📁JsScript/📁背包材料统计/\n    📁pathing/\n        📁 食材与炼金/\n            📁 薄荷/\n                📄 薄荷1.json\n                📁 薄荷效率/\n                    📄 薄荷-吉吉喵.json\n            📁 苹果/\n                📄 旅行者的果园.json\n----------------------------------\n目标数量，默认1000\n给📁pathing下一般材料设定的目标数（不约束怪物名文件夹）"
++    "label": "按档库存目标，使用材料名=数量，空格分隔。增删材料后请核对分组路线。"
+   },
+   {
+     "name": "ExceedCount",
+@@ -22,11 +33,10 @@
+   {
+     "name": "Pathing",
+     "type": "multi-checkbox",
+-    "label": "====================\n统计选择：默认：仅📁pathing材料\n\n📁pathing材料：一般材料和怪物材料路径\n【扫描额外的分类】：背包材料统计，联动生成超量材料\n【合成台平衡】：扫描完背包后去璃月合成台，按目标数(TargetCount)把怪物三级材料自顶向上合成(3:1)\n【测算模式】：可预估执行时间，无记录默认2分钟",
++    "label": "统计模式。分组版按实际库存判断，未启用自动合成。",
+     "options": [
+       "📁pathing材料",
+       "【扫描额外的分类】",
+-      "【合成台平衡】",
+       "【测算模式】"
+     ],
+     "default": [
+@@ -61,6 +71,9 @@
+     "type": "input-text",
+     "label": "----------------------------------\n优先级材料，跳过目标数直接运行，前缀 - 为排除\n写法：材料名或怪物名默认 +（优先），+号越多越优先\n例：++薄荷 名刀镡 -丘丘人\n怪物名自动对应其三个材料，加号/排除对三个材料同时生效\n+ - 以外的符号（! * # @ / | 等）自动当作分隔符忽略"
+   },
++  {
++    "name": "BagGoalNotify", "type": "checkbox", "label": "结束时汇总全部库存目标（独立于通知间隔）"
++  },
+   {
+     "name": "notify",
+     "type": "input-text",
+@@ -118,8 +131,9 @@
+     "options": [
+       "交互",
+       "宝箱",
+-      "精英",
+       "小怪",
++      "掉落",
++      "精英",
+       "采集"
+     ]
+   },
+@@ -130,12 +144,13 @@
+     "options": [
+       "任务",
+       "信件",
++      "冻结",
+       "复苏",
+       "对话",
++      "月卡",
+       "登录",
+       "调查",
+-      "过期物品",
+-      "邀请"
++      "过期物品"
+     ]
+   },
+   {
+@@ -151,6 +166,7 @@
+       "怪物",
+       "掉落",
+       "木材",
++      "狗粮",
+       "采集"
+     ]
+   },

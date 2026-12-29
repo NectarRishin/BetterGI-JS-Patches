@@ -1,0 +1,1505 @@
+diff --git a/main.js b/main.js
+index b386ff5..e8b916a 100644
+--- a/main.js
++++ b/main.js
+@@ -1,18 +1,378 @@
+-const COMPLETED_TASKS_FILE = "./completed_tasks.json";
++// BGI-GEM-PATCH 1.0.0
++// BetterGI 角色养成一条龙 · 元素石扩展 1.0.0
++// Only the installer substitutes the compact catalog before the script is run.
++// Extra runs use the 0.68.0 host. No network, crafting, conversion or resin refill.
++const bgiGemUpgrade = (() => {
++    "use strict";
++    const data = {
++  "modes": ["关闭","仅检查","原任务后补刷","只刷元素石"],
++  "strategies": ["兼顾专属材料","优先单元素"],
++  "elements": [
++    ["Pyro","火","燃愿玛瑙","爆炎树"],
++    ["Hydro","水","涤净青金","水形幻人"],
++    ["Electro","雷","最胜紫晶","无相之雷"],
++    ["Anemo","风","自在松石","风蚀沙虫"],
++    ["Cryo","冰","哀叙冰玉","急冻树"],
++    ["Geo","岩","坚牢黄玉","遗迹巨蛇"],
++    ["Dendro","草","生长碧翡","翠翎恐蕈"]
++  ],
++  "bosses": {
++    "急冻树": ["极寒之核",["Cryo"]],
++    "无相之雷": ["雷光棱镜",["Electro"]],
++    "守望者·堕天": ["堕天的落羽",["Geo"]],
++    "爆炎树": ["常燃火种",["Pyro"]],
++    "纯水精灵": ["净水之心",["Hydro"]],
++    "古岩龙蜥": ["未熟之玉",["Cryo","Hydro","Geo","Pyro","Electro"]],
++    "无相之岩": ["玄岩之塔",["Geo"]],
++    "遗迹巨蛇": ["符纹之齿",["Geo"]],
++    "隐山猊兽": ["凝云鳞甲",["Hydro","Anemo"]],
++    "无相之火": ["阴燃之珠",["Pyro"]],
++    "恒常机关阵列": ["恒常机关之心",["Cryo","Geo"]],
++    "雷音权现": ["雷霆数珠",["Electro"]],
++    "魔偶剑鬼": ["魔偶机心",["Cryo","Anemo"]],
++    "无相之水": ["排异之露",["Hydro"]],
++    "掣电树": ["藏雷野实",["Electro"]],
++    "半永恒统辖矩阵": ["导光四面体",["Pyro","Anemo"]],
++    "翠翎恐蕈": ["蕈王钩喙",["Dendro"]],
++    "风蚀沙虫": ["苍砾蕊羽",["Anemo"]],
++    "无相之草": ["灭诤草蔓",["Dendro"]],
++    "深罪浸礼者": ["常暗圆环",["Cryo","Hydro","Pyro","Electro"]],
++    "兆载永劫龙兽": ["永续机芯",["Cryo","Hydro"]],
++    "歌裴莉娅的葬送": ["奇械发条备件·歌裴莉娅",["Cryo","Anemo"]],
++    "科培琉司的劫罚": ["奇械发条备件·科培琉司",["Cryo","Anemo"]],
++    "实验性场力发生装置": ["「图比昂装置」",["Geo"]],
++    "魔像督军": ["金色旋律的断章",["Geo","Pyro"]],
++    "千年珍珠骏麟": ["原海麟角",["Electro"]],
++    "水形幻人": ["未能达成超越之水",["Hydro"]],
++    "铁甲熔火帝皇": ["帝皇的决断",["Pyro"]],
++    "金焰绒翼龙暴君": ["受祝所缚之印",["Pyro"]],
++    "灵觉隐修的迷者": ["谜土的护符",["Cryo"]],
++    "秘源机兵·构型械": ["秘刻金纹的源核",["Electro"]],
++    "秘源机兵·统御械": ["秘源积气喉",["Hydro"]],
++    "熔岩辉龙像": ["龙像的无智核",["Pyro"]],
++    "深邃摹结株": ["深邃纠缠的凝视",["Pyro","Anemo","Electro"]],
++    "贪食匿叶龙山王": ["过熟的火榴果",["Dendro"]],
++    "蕴光月守宫": ["棱光的断尾",["Geo"]],
++    "深黯魇语之主": ["魇翼枯骸",["Electro"]],
++    "超重型陆巡舰·机动战垒": ["循环式军用月矩核心",["Cryo","Pyro"]],
++    "霜夜巡天灵主": ["漫光的辉角",["Cryo","Hydro"]],
++    "蕴光月幻蝶": ["承光的鳞羽",["Pyro","Dendro"]],
++    "重拳出击鸭": ["精密型月矩力冲鸭模具",["Electro"]],
++    "不灭衍生造物": ["焰中不灭花枝",["Pyro"]],
++    "嵌合翼骏狮": ["游空之物的断尾",["Anemo","Electro"]],
++    "游雪的护刃": ["游离者的裂甲",["Cryo"]]
++  }
++};
++    const tiers = ["碎屑", "断片", "块", ""];
++    const record = "gem_budget.json";
++    const text = v => v == null ? "" : String(v).trim();
++    const flag = v => v === true || v === "true";
++    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
++    const requireOk = (ok, message) => { if (!ok) throw new Error(message); };
++    const say = msg => { log.info("[元素石] " + msg); addNotification("[元素石] " + msg); };
++    const mode = text(settings.gemMode) || data.modes[0];
++    const off = mode === data.modes[0];
++    const preview = mode === data.modes[1];
++    const standalone = preview || mode === data.modes[3];
++    const bossInfo = name => own(data.bosses,name) ? data.bosses[name] : null;
++
++    function readPlan() {
++        requireOk(data.modes.includes(mode), "元素石运行模式无效，请重新选择。");
++        const plan = {
++            rows: [], dedicated: [], exact: flag(settings.gemExactStock),
++            confirmEmpty: flag(settings.gemAllowAbsent),
++            strategy: text(settings.gemStrategy) || data.strategies[0],
++            limit: text(settings.gemDailyResin) || "40"
++        };
++        requireOk(data.strategies.includes(plan.strategy), "首领选择策略无效。");
++        requireOk(/^(40|80|120|160|200)$/.test(plan.limit), "元素石每日额度无效。");
++        plan.limit = Number(plan.limit);
++        for (const [key, element, gem, fallback] of data.elements) {
++            const raw = text(settings["gemTarget" + key]);
++            if (!raw || raw === "0") continue;
++            requireOk(/^\d{1,4}(-\d{1,4}){3}$/.test(raw),
++                gem + "请填四个 0 至 9999 的整数，例如 1-9-9-6。");
++            const want = raw.split("-").map(Number);
++            if (want.every(x => x === 0)) continue;
++            const pinned = text(settings["gemBoss" + key]) || "自动";
++            const info = bossInfo(pinned);
++            requireOk(pinned === "自动" || (info && info[1].includes(key)),
++                gem + "与指定首领不对应，请重新选择。");
++            plan.rows.push({key, element, gem, fallback, want, pinned,
++                names: tiers.map(s => gem + s)});
++        }
++        // Read old targets only as priorities, never write or clear those fields.
++        for (let i = 0; i < 3; ++i) {
++            const name = text(settings["bossName" + i]).replace(/^冰风组曲-/, "");
++            const raw = text(settings["bossRequireCounts" + i]);
++            const info = bossInfo(name);
++            if (info && /^\d{1,4}$/.test(raw) && Number(raw) > 0 &&
++                plan.rows.some(r => info[1].includes(r.key))) {
++                plan.dedicated.push({name, item:info[0], keys:info[1], goal:Number(raw)});
++            }
++        }
++        return plan;
++    }
++
++    // Keep each tier's own target first. Leftovers can move up, never down.
++    function assess(have, want, exact) {
++        let carry = 0;
++        const lack = [];
++        for (let i = 0; i < 4; ++i) {
++            const rest = have[i] + carry - want[i];
++            lack.push(Math.max(0, -rest));
++            carry = exact ? 0 : Math.floor(Math.max(0,rest) / 3);
++        }
++        const ok = lack.every(n => n === 0);
++        // Minimum actual crafting steps, from high-tier demand back to inputs.
++        const make = [0,0,0];
++        if (ok && !exact) {
++            for (let i = 3; i >= 1; --i) {
++                make[i-1] = Math.max(0, want[i] + (make[i] || 0) * 3 - have[i]);
++            }
++        }
++        return {ok, lack, make};
++    }
++
++    function choose(plan, state) {
++        const pending = state.rows.filter(row => !row.ok);
++        if (!pending.length) return null;
++        if (plan.strategy === data.strategies[0]) {
++            for (const d of plan.dedicated) {
++                const qty = state.optional[d.item];
++                if (!Number.isInteger(qty) || qty >= d.goal) continue;
++                const row = pending.find(r => d.keys.includes(r.key) &&
++                    (r.pinned === "自动" || r.pinned === d.name));
++                if (row) return {boss:d.name, key:row.key, why:"兼顾" + d.item + " " + qty + "/" + d.goal};
++            }
++        }
++        const row = pending[0];
++        const auto = row.pinned === "自动";
++        return {boss:auto ? row.fallback : row.pinned, key:row.key,
++            why:(auto ? "单元素" : "手动指定") + " · " + row.gem};
++    }
++
++    async function scanOnce(names) {
++        const bag = await dispatcher.runTask(new SoloTask("CountInventoryItem", {
++            gridScreenName:"CharacterDevelopmentItems", itemNames:names, stopByItemSort:false
++        }));
++        requireOk(bag && typeof bag === "object", "没有收到背包数据，需要 BetterGI 0.68.0 的背包计数功能。");
++        const out = Object.create(null);
++        for (const name of names) out[name] = bag[name];
++        return out;
++    }
++
++    const valid = n => Number.isSafeInteger(n) && n >= 0 && n <= 9999;
++    function describe(r) {
++        const status = !r.ok ? "仍缺 " + r.lack.join("-") :
++            r.make.some(Boolean) ? "合成可达标，需合成断片/块/完整 " + r.make.join("/") : "实物达标";
++        return r.gem + " 现有 " + r.have.join("-") + "，目标 " + r.want.join("-") + "，" + status;
++    }
++
++    async function scan(plan) {
++        const required = plan.rows.flatMap(row => row.names);
++        const optional = plan.strategy === data.strategies[0] ? plan.dedicated.map(d => d.item) : [];
++        const checks = ["大英雄的经验","冒险家的经验","流浪者的经验"];
++        if (plan.confirmEmpty) {
++            // Nearby icons help distinguish an absent stack from a failed page scan.
++            for (const e of data.elements) checks.push(e[2] + "碎屑", e[2] + "断片");
++        }
++        const names = [...new Set(required.concat(optional, plan.confirmEmpty ? checks : []))];
++        const a = await scanOnce(names);
++        await sleep(350);
++        const b = await scanOnce(names);
++        const absent = [], wrong = [], mismatched = [];
++        for (const name of required) {
++            if (a[name] === undefined && b[name] === undefined) absent.push(name);
++            else if (a[name] !== b[name]) mismatched.push(name);
++            else if (!valid(a[name])) wrong.push(name);
++        }
++        for (const row of plan.rows) {
++            const display = source => row.names.map(n => source[n] === undefined ? "?" : String(source[n])).join("/");
++            log.info("[元素石] " + row.gem + " 两次读数 " + display(a) + " 与 " + display(b));
++        }
++        requireOk(!wrong.length,"数量识别失败，请核对背包后重试。" + wrong.join("、"));
++        requireOk(!mismatched.length,"两次扫描不一致，已停止。" + mismatched.join("、"));
++        if (absent.length) {
++            const stable = names.filter(n => a[n] === b[n] && valid(a[n]) && a[n] > 0);
++            requireOk(plan.confirmEmpty, "两次都未看到 " + absent.join("、") +
++                "。请先核对背包，确为零时可勾选允许缺项按 0 处理。");
++            requireOk(stable.length >= 2 && stable.some(n => !checks.slice(0,3).includes(n)),
++                "缺少稳定的背包参照物，无法确认零库存。请检查养成道具页和游戏背景。");
++            say("按已确认的零库存处理 " + absent.join("、"));
++        }
++        const state = {rows:[], optional:Object.create(null)};
++        for (const item of optional) {
++            if (valid(a[item]) && a[item] === b[item]) state.optional[item] = a[item];
++        }
++        for (const row of plan.rows) {
++            const have = row.names.map(name => a[name] === undefined ? 0 : a[name]);
++            const result = {...row, have, ...assess(have, row.want, plan.exact)};
++            state.rows.push(result);
++            log.info("[元素石] " + describe(result));
++        }
++        return state;
++    }
++
++    // The quota belongs to the in-game UID, regardless of which group started this run.
++    function serverDay(now) {
++        const offset = ServerTime.getServerTimeZoneOffset();
++        requireOk(Number.isFinite(offset) && Math.abs(offset) <= 14*3600000, "服务器时区读取失败。");
++        return new Date(now + offset - 4*3600000).toISOString().slice(0,10);
++    }
++    async function account() {
++        await genshin.returnMainUi();
++        await sleep(450);
++        const a = String(await genshin.uid());
++        await sleep(300);
++        const b = String(await genshin.uid());
++        requireOk(/^[1-9]\d{8,9}$/.test(a) && a === b, "无法稳定识别 UID，请在主界面显示 UID。");
++        return a;
++    }
++    function readLedger() {
++        if (!file.isFile(record)) return {v:1, users:{}};
++        const obj = JSON.parse(file.readTextSync(record));
++        const bad = "元素石额度记录异常，停止补刷。";
++        requireOk(obj && obj.v === 1 && obj.users && typeof obj.users === "object" && !Array.isArray(obj.users),bad);
++        for (const [id,r] of Object.entries(obj.users)) {
++            requireOk(/^[1-9]\d{8,9}$/.test(id) && r && /^\d{4}-\d\d-\d\d$/.test(r.date) &&
++                Number.isSafeInteger(r.used) && r.used >= 0 && r.used <= 200 && r.used % 40 === 0, bad);
++        }
++        return obj;
++    }
++    function usedFor(ledger, uid, day) {
++        const last = ledger.users[uid];
++        requireOk(!last || last.date <= day,"服务器日期早于上次记录，请检查时间设置。");
++        return last && last.date === day ? last.used : 0;
++    }
++    function reserve(uid, day, limit) {
++        const ledger = readLedger();
++        const used = usedFor(ledger,uid,day) + 40;
++        requireOk(used <= limit && serverDay(Date.now()) === day, "额度不足或已跨刷新时间，停止补刷。");
++        ledger.users[uid] = {date:day,used};
++        const serialized = JSON.stringify(ledger);
++        requireOk(file.writeTextSync(record,serialized,false) === true &&
++            file.readTextSync(record) === serialized, "额度写入校验失败，没有发起讨伐。");
++        return used;
++    }
++
++    // Native AutoBossParam clones global settings, including unrelated item targets.
++    // Constrain the copy and read back all resin controls BEFORE starting a task.
++    function makeBossParam(boss) {
++        const team = text(settings.teamName);
++        requireOk(team, "请先填原有的挑战队伍名称。");
++        const p = new AutoBossParam();
++        p.BossName = boss;
++        p.TeamName = team;
++        p.SpecifyRunCount = true;
++        p.RunCount = 1;
++        p.UseTransientResin = false;
++        p.UseFragileResin = false;
++        p.RewardRecognitionEnabled = false;
++        if (p.TargetItems && p.TargetItems.Count > 0) p.TargetItems.Clear();
++        if (p.ResinUsage && p.ResinUsage.Allowed) {
++            const allowed = p.ResinUsage.Allowed;
++            allowed.Original = true;
++            allowed.Condensed = false;
++            requireOk(allowed.Original === true && allowed.Condensed === false &&
++                allowed.Fragile === false && allowed.Transient === false, "无法锁定只用原粹树脂。");
++        }
++        requireOk(p.BossName === boss && p.TeamName === team && p.SpecifyRunCount === true &&
++            p.RunCount === 1 && p.UseFragileResin === false && p.UseTransientResin === false &&
++            (!p.TargetItems || p.TargetItems.Count === 0), "原生任务参数回读不一致，未开始讨伐。");
++        return p;
++    }
++
++    function checkProgress(before, after, action) {
++        for (let k = 0; k < before.rows.length; k++) {
++            const prev = before.rows[k], next = after.rows[k];
++            requireOk(next.key === prev.key && next.have.every((x,i) => x >= prev.have[i]),
++                "检测到库存下降或读数异常，已停止。");
++            if (prev.key === action.key) {
++                requireOk(next.have.some((x,i) => x > prev.have[i]),
++                    "未检测到" + prev.gem + "增加，已停止。请检查掉落、树脂和战斗日志。");
++            }
++        }
++    }
++
++    async function work(plan) {
++        if (!plan.rows.length) { say("未填写有效目标，跳过元素石。"); return; }
++        let uid = null, day = null;
++        if (!preview) {
++            uid = await account();
++            day = serverDay(Date.now());
++        }
++        let state = await scan(plan);
++        const report = () => state.rows.forEach(row => say(describe(row)));
++        if (preview) {
++            report();
++            const next = choose(plan,state);
++            say(next ? "仅检查，建议挑战" + next.boss + "（" + next.why + "）。未运行原任务。" :
++                "仅检查，所有目标均已满足。未运行原任务。");
++            return;
++        }
++        // Independent, finite bound in addition to the durable per-UID limit.
++        for (let i = 0; i < plan.limit / 40; ++i) {
++            const next = choose(plan,state);
++            if (!next) break;
++            if (usedFor(readLedger(),uid,day) + 40 > plan.limit) break;
++            const param = makeBossParam(next.boss);
++            const resin = await queryStaminaValue();
++            await genshin.returnMainUi();
++            requireOk(Number.isSafeInteger(resin) && resin >= 0 && resin <= 2000, "原粹树脂读数无效。");
++            if (resin < 40) { say("树脂不足 40 或未识别到树脂，停止补刷。"); break; }
++            if (flag(settings.energyMax)) {
++                requireOk((await genshin.switchParty(param.TeamName)) !== false, "充能前切换队伍失败。");
++                await restoredEnergy();
++            }
++            requireOk(await account() === uid, "当前 UID 已变化，未开始讨伐。");
++            // Never refund automatically after ambiguous results or interruption.
++            const used = reserve(uid,day,plan.limit);
++            log.info("[元素石] " + next.boss + "，" + next.why + "。今日已预留 " + used + "/" + plan.limit);
++            await dispatcher.runAutoBossTask(param);
++            requireOk(await account() === uid, "讨伐后 UID 已变化，停止补刷。");
++            const updated = await scan(plan);
++            checkProgress(state,updated,next);
++            state = updated;
++            say("完成一次" + next.boss + "，今日补刷已预留 " + used + "/" + plan.limit + "。");
++        }
++        report();
++        if (choose(plan,state) && usedFor(readLedger(),uid,day) + 40 > plan.limit)
++            say("今日元素石补刷额度已用完。");
++    }
++    async function run() {
++        if (off) return;
++        try {
++            await work(plan);
++        } catch (e) {
++            const detail = e && e.message ? e.message : String(e);
++            log.error("[元素石] " + detail);
++            say("已停止。" + detail);
++        } finally {
++            try { await genshin.returnMainUi(); } catch (_) { /* host cancelled */ }
++        }
++    }
++    // Parse before any legacy action so invalid input cannot trigger a different mode.
++    const plan = off ? null : readPlan();
++    return {standalone, off, run, account};
++})();
++
++let COMPLETED_TASKS_FILE;
+ let skipCheckStamina = 1;//为0时跳过检查体力
+ let messageBuffer = '';
+ // 累积消息函数
+ function addNotification(message) {
+     messageBuffer += message + '\n';
+ }
+-if (settings.ifClearLog) {
+-    // 清空文件内容（覆盖写入空字符串）
+-    file.writeTextSync("completed_tasks.json", "");
+-    
+-    // 或者使用异步方式：
+-    // await file.writeText("completed_tasks.json", "");
+-    
+-    settings.ifClearLog = false;
++async function bindCompletionFile() {
++    const uid = await bgiGemUpgrade.account();
++    COMPLETED_TASKS_FILE = "completed_tasks_" + uid + ".json";
++    if (settings.ifClearLog) {
++        if (file.writeTextSync(COMPLETED_TASKS_FILE, "{}", false) !== true ||
++            file.readTextSync(COMPLETED_TASKS_FILE) !== "{}")
++            throw new Error("当前账号完成记录清除失败");
++        settings.ifClearLog = false;
++    }
+ }
+  
+ // 发送累积的消息
+@@ -1258,6 +1618,8 @@ function parseAndValidateCounts(input, expectedCount) {
+ (async function () {
+ 
+ if(!settings.unfairContractTerms) throw new Error('未签署霸王条款，无法使用');
++if (bgiGemUpgrade.standalone) { await bgiGemUpgrade.run(); sendBufferedNotifications(); return; }
++await bindCompletionFile();
+ const completedTasks = await loadCompletedTasks();
+ log.info(`已加载 ${Object.keys(completedTasks).length} 个已完成任务记录`);
+ 
+@@ -1309,6 +1671,7 @@ catch (error) {  notification.send(`首领材料${bossName}刷取失败，错误
+ else log.info(`没有选择挑战首领${i+1}，跳过执行`);
+ }
+ 
++if (!bgiGemUpgrade.off) await bgiGemUpgrade.run();
+ sendBufferedNotifications();//发送累积的完成信息
+ 
+ })();
+diff --git a/manifest.json b/manifest.json
+index 59b15ee..7c996ed 100644
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,17 +1,19 @@
+-{
+-  "manifest_version": 1,
+-  "name": "角色养成一条龙",
+-  "version": "1.9.1",
+-  "description": "详见readme.md",
+-  "authors": [
+-    {
+-      "name": "柒叶子",
+-      "links": "https://github.com/5117600049"
+-    }
+-  ],
+-  "settings_ui": "settings.json",
+-  "saved_files": [
+-    "completed_tasks.json"
+-  ],
+-  "main": "main.js"
+-}
++{
++  "manifest_version": 1,
++  "name": "角色养成一条龙（元素石版）",
++  "version": "1.9.1",
++  "description": "详见readme.md · 非官方元素石扩展 1.0.0（补刷适配 BetterGI 0.68.0）",
++  "authors": [
++    {
++      "name": "柒叶子",
++      "links": "https://github.com/5117600049"
++    }
++  ],
++  "settings_ui": "settings.json",
++  "saved_files": [
++    "completed_tasks.json",
++    "gem_budget.json"
++  ],
++  "main": "main.js",
++  "bgi_version": "0.68.0"
++}
+diff --git a/settings.json b/settings.json
+index 658cfe7..bbcb0b2 100644
+--- a/settings.json
++++ b/settings.json
+@@ -1,422 +1,628 @@
+-[
+-  {
+-    "name": "talentBookName0",
+-    "type": "select",
+-    "label": "请选择天赋书1类型",
+-    "options": [
+-    "无",
+-    "自由",
+-    "抗争",
+-    "诗文",
+-    "繁荣",
+-    "勤劳",
+-    "黄金",
+-    "浮世",
+-    "风雅",
+-    "天光",
+-    "净言",
+-    "巧思",
+-    "笃行",
+-    "公平",
+-    "正义",
+-    "秩序",
+-    "角逐",
+-    "焚燔",
+-    "纷争",
+-    "月光",
+-    "乐园",
+-    "浪迹",
+-    "慈爱",
+-    "坚忍",
+-    "荣光",
+-]
+-  },
+-  {
+-    "name": "talentBookRequireCounts0",
+-    "type": "input-text",
+-    "label": "天赋书1数量，绿-蓝-紫\n888天赋9-63-30\n999天赋9-63-66\n全10天赋9-63-114"
+-  },
+-  {
+-    "name": "talentBookName1",
+-    "type": "select",
+-    "label": "请选择天赋书2类型",
+-    "options": [
+-    "无",
+-    "自由",
+-    "抗争",
+-    "诗文",
+-    "繁荣",
+-    "勤劳",
+-    "黄金",
+-    "浮世",
+-    "风雅",
+-    "天光",
+-    "净言",
+-    "巧思",
+-    "笃行",
+-    "公平",
+-    "正义",
+-    "秩序",
+-    "角逐",
+-    "焚燔",
+-    "纷争",
+-    "月光",
+-    "乐园",
+-    "浪迹",
+-    "慈爱",
+-    "坚忍",
+-    "荣光",
+-]
+-  },
+-  {
+-    "name": "talentBookRequireCounts1",
+-    "type": "input-text",
+-    "label": "天赋书2数量，绿-蓝-紫"
+-  },
+-  {
+-    "name": "talentBookName2",
+-    "type": "select",
+-    "label": "请选择天赋书3类型",
+-    "options": [
+-    "无",
+-    "自由",
+-    "抗争",
+-    "诗文",
+-    "繁荣",
+-    "勤劳",
+-    "黄金",
+-    "浮世",
+-    "风雅",
+-    "天光",
+-    "净言",
+-    "巧思",
+-    "笃行",
+-    "公平",
+-    "正义",
+-    "秩序",
+-    "角逐",
+-    "焚燔",
+-    "纷争",
+-    "月光",
+-    "乐园",
+-    "浪迹",
+-    "慈爱",
+-    "坚忍",
+-    "荣光",
+-]
+-  },
+-  {
+-    "name": "talentBookRequireCounts2",
+-    "type": "input-text",
+-    "label": "天赋书3数量，绿-蓝-紫"
+-  },
+-  {
+-    "name": "weaponName0",
+-    "type": "select",
+-    "label": "请选择武器材料1类型",
+-    "options": [
+-    "无",
+-    "高塔孤王",
+-    "凛风奔狼",
+-    "狮牙斗士",
+-    "孤云寒林",
+-    "雾海云间",
+-    "漆黑陨铁",
+-    "远海夷地",
+-    "鸣神御灵",
+-    "今昔剧话",
+-    "谧林涓露",
+-    "绿洲花园",
+-    "烈日威权",
+-    "幽谷弦音",
+-    "纯圣露滴",
+-    "无垢之海",
+-    "贡祭炽心",
+-    "谵妄圣主",
+-    "神合秘烟",
+-    "奇巧秘器",
+-    "长夜燧火",
+-    "终北遗嗣",
+-    "苍星军势",
+-    "藏窖灵浆",
+-    "凛雪帝皇",
+-
+-]
+-  },
+-  {
+-    "name": "weaponMaterialRequireCounts0",
+-    "type": "input-text",
+-    "label": "武器材料1数量，绿-蓝-紫-金\n五星拉满5-14-14-6\n四星拉满3-9-9-4\n三星拉满2-6-6-3"
+-  },
+-  {
+-    "name": "weaponName1",
+-    "type": "select",
+-    "label": "请选择武器材料2类型",
+-    "options": [
+-    "无",
+-    "高塔孤王",
+-    "凛风奔狼",
+-    "狮牙斗士",
+-    "孤云寒林",
+-    "雾海云间",
+-    "漆黑陨铁",
+-    "远海夷地",
+-    "鸣神御灵",
+-    "今昔剧话",
+-    "谧林涓露",
+-    "绿洲花园",
+-    "烈日威权",
+-    "幽谷弦音",
+-    "纯圣露滴",
+-    "无垢之海",
+-    "贡祭炽心",
+-    "谵妄圣主",
+-    "神合秘烟",
+-    "奇巧秘器",
+-    "长夜燧火",
+-    "终北遗嗣",
+-    "苍星军势",
+-    "藏窖灵浆",
+-    "凛雪帝皇",
+-]
+-  },
+-  {
+-    "name": "weaponMaterialRequireCounts1",
+-    "type": "input-text",
+-    "label": "武器材料2数量，绿-蓝-紫-金"
+-  },
+-  {
+-    "name": "weaponName2",
+-    "type": "select",
+-    "label": "请选择武器材料3类型",
+-    "options": [
+-    "无",
+-    "高塔孤王",
+-    "凛风奔狼",
+-    "狮牙斗士",
+-    "孤云寒林",
+-    "雾海云间",
+-    "漆黑陨铁",
+-    "远海夷地",
+-    "鸣神御灵",
+-    "今昔剧话",
+-    "谧林涓露",
+-    "绿洲花园",
+-    "烈日威权",
+-    "幽谷弦音",
+-    "纯圣露滴",
+-    "无垢之海",
+-    "贡祭炽心",
+-    "谵妄圣主",
+-    "神合秘烟",
+-    "奇巧秘器",
+-    "长夜燧火",
+-    "终北遗嗣",
+-    "苍星军势",
+-    "藏窖灵浆",
+-    "凛雪帝皇",
+-]
+-  },
+-  {
+-    "name": "weaponMaterialRequireCounts2",
+-    "type": "input-text",
+-    "label": "武器材料3数量，绿-蓝-紫-金"
+-  },
+-  {
+-    "name": "bossName0",
+-    "type": "select",
+-    "label": "请选择首领1",
+-    "options": [
+-      "无",
+-      "爆炎树",
+-      "半永恒统辖矩阵",
+-      "掣电树",
+-      "纯水精灵",
+-      "翠翎恐蕈",
+-      "深罪浸礼者",
+-      "深邃摹结株",
+-      "风蚀沙虫",
+-      "冰风组曲-歌裴莉娅的葬送",
+-      "冰风组曲-科培琉司的劫罚",
+-      "古岩龙蜥",
+-      "恒常机关阵列",
+-      "急冻树",
+-      "金焰绒翼龙暴君",
+-      "雷音权现",
+-      "灵觉隐修的迷者",
+-      "魔像督军",
+-      "秘源机兵·统御械",
+-      "秘源机兵·构型械",
+-      "魔偶剑鬼",
+-      "千年珍珠骏麟",
+-      "熔岩辉龙像",
+-      "贪食匿叶龙山王",
+-      "铁甲熔火帝皇",
+-      "无相之草",
+-      "无相之火",
+-      "无相之雷",
+-      "无相之水",
+-      "无相之岩",
+-      "水形幻人",
+-      "实验性场力发生装置",
+-      "遗迹巨蛇",
+-      "隐山猊兽",
+-      "兆载永劫龙兽",
+-      "重拳出击鸭",
+-      "蕴光月幻蝶",
+-      "霜夜巡天灵主",
+-      "超重型陆巡舰·机动战垒",
+-      "深黯魇语之主",
+-      "守望者·堕天",
+-      "不灭衍生造物",
+-      "嵌合翼骏狮",
+-      "游雪的护刃",
+-      "浪涛锚定者",
+-
+-    ]
+-  },
+-  {
+-    "name": "bossRequireCounts0",
+-    "type": "input-text",
+-    "label": "首领1材料数量\n90级突破46个材料"
+-  },
+-  {
+-    "name": "bossName1",
+-    "type": "select",
+-    "label": "请选择首领2",
+-    "options": [
+-      "无",
+-      "爆炎树",
+-      "半永恒统辖矩阵",
+-      "掣电树",
+-      "纯水精灵",
+-      "翠翎恐蕈",
+-      "深罪浸礼者",
+-      "深邃摹结株",
+-      "风蚀沙虫",
+-      "冰风组曲-歌裴莉娅的葬送",
+-      "冰风组曲-科培琉司的劫罚",
+-      "古岩龙蜥",
+-      "恒常机关阵列",
+-      "急冻树",
+-      "金焰绒翼龙暴君",
+-      "雷音权现",
+-      "灵觉隐修的迷者",
+-      "魔像督军",
+-      "秘源机兵·统御械",
+-      "秘源机兵·构型械",
+-      "魔偶剑鬼",
+-      "千年珍珠骏麟",
+-      "熔岩辉龙像",
+-      "贪食匿叶龙山王",
+-      "铁甲熔火帝皇",
+-      "无相之草",
+-      "无相之火",
+-      "无相之雷",
+-      "无相之水",
+-      "无相之岩",
+-      "水形幻人",
+-      "实验性场力发生装置",
+-      "遗迹巨蛇",
+-      "隐山猊兽",
+-      "兆载永劫龙兽",
+-      "重拳出击鸭",
+-      "蕴光月幻蝶",
+-      "霜夜巡天灵主",
+-      "超重型陆巡舰·机动战垒",
+-      "深黯魇语之主",
+-      "守望者·堕天",
+-      "不灭衍生造物",
+-      "嵌合翼骏狮",
+-      "游雪的护刃",
+-      "浪涛锚定者",
+-
+-    ]
+-  },
+-  {
+-    "name": "bossRequireCounts1",
+-    "type": "input-text",
+-    "label": "首领2材料数量"
+-  },
+-  {
+-    "name": "bossName2",
+-    "type": "select",
+-    "label": "请选择首领3",
+-    "options": [
+-      "无",
+-      "爆炎树",
+-      "半永恒统辖矩阵",
+-      "掣电树",
+-      "纯水精灵",
+-      "翠翎恐蕈",
+-      "深罪浸礼者",
+-      "深邃摹结株",
+-      "风蚀沙虫",
+-      "冰风组曲-歌裴莉娅的葬送",
+-      "冰风组曲-科培琉司的劫罚",
+-      "古岩龙蜥",
+-      "恒常机关阵列",
+-      "急冻树",
+-      "金焰绒翼龙暴君",
+-      "雷音权现",
+-      "灵觉隐修的迷者",
+-      "魔像督军",
+-      "秘源机兵·统御械",
+-      "秘源机兵·构型械",
+-      "魔偶剑鬼",
+-      "千年珍珠骏麟",
+-      "熔岩辉龙像",
+-      "贪食匿叶龙山王",
+-      "铁甲熔火帝皇",
+-      "无相之草",
+-      "无相之火",
+-      "无相之雷",
+-      "无相之水",
+-      "无相之岩",
+-      "水形幻人",
+-      "实验性场力发生装置",
+-      "遗迹巨蛇",
+-      "隐山猊兽",
+-      "兆载永劫龙兽",
+-      "重拳出击鸭",
+-      "蕴光月幻蝶",
+-      "霜夜巡天灵主",
+-      "超重型陆巡舰·机动战垒",
+-      "深黯魇语之主",
+-      "守望者·堕天",
+-      "不灭衍生造物",
+-      "嵌合翼骏狮",
+-      "游雪的护刃",
+-      "浪涛锚定者",
+-
+-    ]
+-  },
+-  {
+-    "name": "bossRequireCounts2",
+-    "type": "input-text",
+-    "label": "首领3材料数量"
+-  },
+-  {
+-    "name": "teamName",
+-    "type": "input-text",
+-    "label": "挑战队伍名称"
+-  },
+-  {
+-    "name": "energyMax",
+-    "type": "checkbox",
+-    "label": "挑战前是否恢复满能量",
+-    "default": false
+-  },
+-  {
+-    "name": "ifClearLog",
+-    "type": "checkbox",
+-    "label": "清空已完成记录，避免相同数值无法刷取\n(勾选运行后，本选项会自动取消勾选)",
+-    "default": false
+-  },
+-  {
+-    "name": "unfairContractTerms",
+-    "type": "checkbox",
+-    "label": "签署霸王条款开启使用，出了事跟作者无关",
+-    "default": false
+-  }
+-]
++[
++  {
++    "name": "talentBookName0",
++    "type": "select",
++    "label": "请选择天赋书1类型",
++    "options": [
++      "无",
++      "自由",
++      "抗争",
++      "诗文",
++      "繁荣",
++      "勤劳",
++      "黄金",
++      "浮世",
++      "风雅",
++      "天光",
++      "净言",
++      "巧思",
++      "笃行",
++      "公平",
++      "正义",
++      "秩序",
++      "角逐",
++      "焚燔",
++      "纷争",
++      "月光",
++      "乐园",
++      "浪迹",
++      "慈爱",
++      "坚忍",
++      "荣光"
++    ]
++  },
++  {
++    "name": "talentBookRequireCounts0",
++    "type": "input-text",
++    "label": "天赋书1数量，绿-蓝-紫\u000a888天赋9-63-30\u000a999天赋9-63-66\u000a全10天赋9-63-114"
++  },
++  {
++    "name": "talentBookName1",
++    "type": "select",
++    "label": "请选择天赋书2类型",
++    "options": [
++      "无",
++      "自由",
++      "抗争",
++      "诗文",
++      "繁荣",
++      "勤劳",
++      "黄金",
++      "浮世",
++      "风雅",
++      "天光",
++      "净言",
++      "巧思",
++      "笃行",
++      "公平",
++      "正义",
++      "秩序",
++      "角逐",
++      "焚燔",
++      "纷争",
++      "月光",
++      "乐园",
++      "浪迹",
++      "慈爱",
++      "坚忍",
++      "荣光"
++    ]
++  },
++  {
++    "name": "talentBookRequireCounts1",
++    "type": "input-text",
++    "label": "天赋书2数量，绿-蓝-紫"
++  },
++  {
++    "name": "talentBookName2",
++    "type": "select",
++    "label": "请选择天赋书3类型",
++    "options": [
++      "无",
++      "自由",
++      "抗争",
++      "诗文",
++      "繁荣",
++      "勤劳",
++      "黄金",
++      "浮世",
++      "风雅",
++      "天光",
++      "净言",
++      "巧思",
++      "笃行",
++      "公平",
++      "正义",
++      "秩序",
++      "角逐",
++      "焚燔",
++      "纷争",
++      "月光",
++      "乐园",
++      "浪迹",
++      "慈爱",
++      "坚忍",
++      "荣光"
++    ]
++  },
++  {
++    "name": "talentBookRequireCounts2",
++    "type": "input-text",
++    "label": "天赋书3数量，绿-蓝-紫"
++  },
++  {
++    "name": "weaponName0",
++    "type": "select",
++    "label": "请选择武器材料1类型",
++    "options": [
++      "无",
++      "高塔孤王",
++      "凛风奔狼",
++      "狮牙斗士",
++      "孤云寒林",
++      "雾海云间",
++      "漆黑陨铁",
++      "远海夷地",
++      "鸣神御灵",
++      "今昔剧话",
++      "谧林涓露",
++      "绿洲花园",
++      "烈日威权",
++      "幽谷弦音",
++      "纯圣露滴",
++      "无垢之海",
++      "贡祭炽心",
++      "谵妄圣主",
++      "神合秘烟",
++      "奇巧秘器",
++      "长夜燧火",
++      "终北遗嗣",
++      "苍星军势",
++      "藏窖灵浆",
++      "凛雪帝皇"
++    ]
++  },
++  {
++    "name": "weaponMaterialRequireCounts0",
++    "type": "input-text",
++    "label": "武器材料1数量，绿-蓝-紫-金\u000a五星拉满5-14-14-6\u000a四星拉满3-9-9-4\u000a三星拉满2-6-6-3"
++  },
++  {
++    "name": "weaponName1",
++    "type": "select",
++    "label": "请选择武器材料2类型",
++    "options": [
++      "无",
++      "高塔孤王",
++      "凛风奔狼",
++      "狮牙斗士",
++      "孤云寒林",
++      "雾海云间",
++      "漆黑陨铁",
++      "远海夷地",
++      "鸣神御灵",
++      "今昔剧话",
++      "谧林涓露",
++      "绿洲花园",
++      "烈日威权",
++      "幽谷弦音",
++      "纯圣露滴",
++      "无垢之海",
++      "贡祭炽心",
++      "谵妄圣主",
++      "神合秘烟",
++      "奇巧秘器",
++      "长夜燧火",
++      "终北遗嗣",
++      "苍星军势",
++      "藏窖灵浆",
++      "凛雪帝皇"
++    ]
++  },
++  {
++    "name": "weaponMaterialRequireCounts1",
++    "type": "input-text",
++    "label": "武器材料2数量，绿-蓝-紫-金"
++  },
++  {
++    "name": "weaponName2",
++    "type": "select",
++    "label": "请选择武器材料3类型",
++    "options": [
++      "无",
++      "高塔孤王",
++      "凛风奔狼",
++      "狮牙斗士",
++      "孤云寒林",
++      "雾海云间",
++      "漆黑陨铁",
++      "远海夷地",
++      "鸣神御灵",
++      "今昔剧话",
++      "谧林涓露",
++      "绿洲花园",
++      "烈日威权",
++      "幽谷弦音",
++      "纯圣露滴",
++      "无垢之海",
++      "贡祭炽心",
++      "谵妄圣主",
++      "神合秘烟",
++      "奇巧秘器",
++      "长夜燧火",
++      "终北遗嗣",
++      "苍星军势",
++      "藏窖灵浆",
++      "凛雪帝皇"
++    ]
++  },
++  {
++    "name": "weaponMaterialRequireCounts2",
++    "type": "input-text",
++    "label": "武器材料3数量，绿-蓝-紫-金"
++  },
++  {
++    "name": "bossName0",
++    "type": "select",
++    "label": "请选择首领1",
++    "options": [
++      "无",
++      "爆炎树",
++      "半永恒统辖矩阵",
++      "掣电树",
++      "纯水精灵",
++      "翠翎恐蕈",
++      "深罪浸礼者",
++      "深邃摹结株",
++      "风蚀沙虫",
++      "冰风组曲-歌裴莉娅的葬送",
++      "冰风组曲-科培琉司的劫罚",
++      "古岩龙蜥",
++      "恒常机关阵列",
++      "急冻树",
++      "金焰绒翼龙暴君",
++      "雷音权现",
++      "灵觉隐修的迷者",
++      "魔像督军",
++      "秘源机兵·统御械",
++      "秘源机兵·构型械",
++      "魔偶剑鬼",
++      "千年珍珠骏麟",
++      "熔岩辉龙像",
++      "贪食匿叶龙山王",
++      "铁甲熔火帝皇",
++      "无相之草",
++      "无相之火",
++      "无相之雷",
++      "无相之水",
++      "无相之岩",
++      "水形幻人",
++      "实验性场力发生装置",
++      "遗迹巨蛇",
++      "隐山猊兽",
++      "兆载永劫龙兽",
++      "重拳出击鸭",
++      "蕴光月幻蝶",
++      "霜夜巡天灵主",
++      "超重型陆巡舰·机动战垒",
++      "深黯魇语之主",
++      "守望者·堕天",
++      "不灭衍生造物",
++      "嵌合翼骏狮",
++      "游雪的护刃",
++      "浪涛锚定者"
++    ]
++  },
++  {
++    "name": "bossRequireCounts0",
++    "type": "input-text",
++    "label": "首领1材料数量\u000a90级突破46个材料"
++  },
++  {
++    "name": "bossName1",
++    "type": "select",
++    "label": "请选择首领2",
++    "options": [
++      "无",
++      "爆炎树",
++      "半永恒统辖矩阵",
++      "掣电树",
++      "纯水精灵",
++      "翠翎恐蕈",
++      "深罪浸礼者",
++      "深邃摹结株",
++      "风蚀沙虫",
++      "冰风组曲-歌裴莉娅的葬送",
++      "冰风组曲-科培琉司的劫罚",
++      "古岩龙蜥",
++      "恒常机关阵列",
++      "急冻树",
++      "金焰绒翼龙暴君",
++      "雷音权现",
++      "灵觉隐修的迷者",
++      "魔像督军",
++      "秘源机兵·统御械",
++      "秘源机兵·构型械",
++      "魔偶剑鬼",
++      "千年珍珠骏麟",
++      "熔岩辉龙像",
++      "贪食匿叶龙山王",
++      "铁甲熔火帝皇",
++      "无相之草",
++      "无相之火",
++      "无相之雷",
++      "无相之水",
++      "无相之岩",
++      "水形幻人",
++      "实验性场力发生装置",
++      "遗迹巨蛇",
++      "隐山猊兽",
++      "兆载永劫龙兽",
++      "重拳出击鸭",
++      "蕴光月幻蝶",
++      "霜夜巡天灵主",
++      "超重型陆巡舰·机动战垒",
++      "深黯魇语之主",
++      "守望者·堕天",
++      "不灭衍生造物",
++      "嵌合翼骏狮",
++      "游雪的护刃",
++      "浪涛锚定者"
++    ]
++  },
++  {
++    "name": "bossRequireCounts1",
++    "type": "input-text",
++    "label": "首领2材料数量"
++  },
++  {
++    "name": "bossName2",
++    "type": "select",
++    "label": "请选择首领3",
++    "options": [
++      "无",
++      "爆炎树",
++      "半永恒统辖矩阵",
++      "掣电树",
++      "纯水精灵",
++      "翠翎恐蕈",
++      "深罪浸礼者",
++      "深邃摹结株",
++      "风蚀沙虫",
++      "冰风组曲-歌裴莉娅的葬送",
++      "冰风组曲-科培琉司的劫罚",
++      "古岩龙蜥",
++      "恒常机关阵列",
++      "急冻树",
++      "金焰绒翼龙暴君",
++      "雷音权现",
++      "灵觉隐修的迷者",
++      "魔像督军",
++      "秘源机兵·统御械",
++      "秘源机兵·构型械",
++      "魔偶剑鬼",
++      "千年珍珠骏麟",
++      "熔岩辉龙像",
++      "贪食匿叶龙山王",
++      "铁甲熔火帝皇",
++      "无相之草",
++      "无相之火",
++      "无相之雷",
++      "无相之水",
++      "无相之岩",
++      "水形幻人",
++      "实验性场力发生装置",
++      "遗迹巨蛇",
++      "隐山猊兽",
++      "兆载永劫龙兽",
++      "重拳出击鸭",
++      "蕴光月幻蝶",
++      "霜夜巡天灵主",
++      "超重型陆巡舰·机动战垒",
++      "深黯魇语之主",
++      "守望者·堕天",
++      "不灭衍生造物",
++      "嵌合翼骏狮",
++      "游雪的护刃",
++      "浪涛锚定者"
++    ]
++  },
++  {
++    "name": "bossRequireCounts2",
++    "type": "input-text",
++    "label": "首领3材料数量"
++  },
++  {
++    "name": "teamName",
++    "type": "input-text",
++    "label": "挑战队伍名称"
++  },
++  {
++    "name": "energyMax",
++    "type": "checkbox",
++    "label": "挑战前是否恢复满能量",
++    "default": false
++  },
++  {
++    "name": "ifClearLog",
++    "type": "checkbox",
++    "label": "清空已完成记录，避免相同数值无法刷取\u000a(勾选运行后，本选项会自动取消勾选)",
++    "default": false
++  },
++  {
++    "name": "unfairContractTerms",
++    "type": "checkbox",
++    "label": "签署霸王条款开启使用，出了事跟作者无关",
++    "default": false
++  },
++  {
++    "name": "gemMode",
++    "type": "select",
++    "label": "元素石 · 运行模式\u000a仅检查和只刷元素石都会跳过全部原任务",
++    "options": [
++      "关闭",
++      "仅检查",
++      "原任务后补刷",
++      "只刷元素石"
++    ],
++    "default": "关闭"
++  },
++  {
++    "name": "gemDailyResin",
++    "type": "select",
++    "label": "元素石额外树脂上限 / 每个 UID 每日\u000a仅限制补刷，不限制原任务。每次预留 40",
++    "options": [
++      "40",
++      "80",
++      "120",
++      "160",
++      "200"
++    ],
++    "default": "40"
++  },
++  {
++    "name": "gemStrategy",
++    "type": "select",
++    "label": "自动选首领的策略\u000a单独指定的首领优先于此项",
++    "options": [
++      "兼顾专属材料",
++      "优先单元素"
++    ],
++    "default": "兼顾专属材料"
++  },
++  {
++    "name": "gemExactStock",
++    "type": "checkbox",
++    "label": "只认背包实物数量\u000a默认允许三合一折算，不会实际合成",
++    "default": false
++  },
++  {
++    "name": "gemAllowAbsent",
++    "type": "checkbox",
++    "label": "我已核对零库存，允许连续两次缺项按 0 处理\u000a数量识别失败或两次不一致仍会停止",
++    "default": false
++  },
++  {
++    "name": "gemTargetPyro",
++    "type": "input-text",
++    "label": "火 · 燃愿玛瑙  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossPyro",
++    "type": "select",
++    "label": "火 · 补刷首领（自动首选爆炎树）",
++    "options": [
++      "自动",
++      "爆炎树",
++      "无相之火",
++      "铁甲熔火帝皇",
++      "金焰绒翼龙暴君",
++      "熔岩辉龙像",
++      "不灭衍生造物",
++      "半永恒统辖矩阵",
++      "魔像督军",
++      "超重型陆巡舰·机动战垒",
++      "蕴光月幻蝶",
++      "深邃摹结株",
++      "深罪浸礼者",
++      "古岩龙蜥"
++    ],
++    "default": "自动"
++  },
++  {
++    "name": "gemTargetHydro",
++    "type": "input-text",
++    "label": "水 · 涤净青金  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossHydro",
++    "type": "select",
++    "label": "水 · 补刷首领（自动首选水形幻人）",
++    "options": [
++      "自动",
++      "水形幻人",
++      "纯水精灵",
++      "无相之水",
++      "秘源机兵·统御械",
++      "隐山猊兽",
++      "兆载永劫龙兽",
++      "霜夜巡天灵主",
++      "深罪浸礼者",
++      "古岩龙蜥"
++    ],
++    "default": "自动"
++  },
++  {
++    "name": "gemTargetElectro",
++    "type": "input-text",
++    "label": "雷 · 最胜紫晶  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossElectro",
++    "type": "select",
++    "label": "雷 · 补刷首领（自动首选无相之雷）",
++    "options": [
++      "自动",
++      "无相之雷",
++      "雷音权现",
++      "掣电树",
++      "千年珍珠骏麟",
++      "秘源机兵·构型械",
++      "深黯魇语之主",
++      "重拳出击鸭",
++      "嵌合翼骏狮",
++      "深邃摹结株",
++      "深罪浸礼者",
++      "古岩龙蜥"
++    ],
++    "default": "自动"
++  },
++  {
++    "name": "gemTargetAnemo",
++    "type": "input-text",
++    "label": "风 · 自在松石  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossAnemo",
++    "type": "select",
++    "label": "风 · 补刷首领（自动首选风蚀沙虫）",
++    "options": [
++      "自动",
++      "风蚀沙虫",
++      "隐山猊兽",
++      "魔偶剑鬼",
++      "半永恒统辖矩阵",
++      "歌裴莉娅的葬送",
++      "科培琉司的劫罚",
++      "嵌合翼骏狮",
++      "深邃摹结株"
++    ],
++    "default": "自动"
++  },
++  {
++    "name": "gemTargetCryo",
++    "type": "input-text",
++    "label": "冰 · 哀叙冰玉  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossCryo",
++    "type": "select",
++    "label": "冰 · 补刷首领（自动首选急冻树）",
++    "options": [
++      "自动",
++      "急冻树",
++      "灵觉隐修的迷者",
++      "游雪的护刃",
++      "恒常机关阵列",
++      "魔偶剑鬼",
++      "兆载永劫龙兽",
++      "歌裴莉娅的葬送",
++      "科培琉司的劫罚",
++      "超重型陆巡舰·机动战垒",
++      "霜夜巡天灵主",
++      "深罪浸礼者",
++      "古岩龙蜥"
++    ],
++    "default": "自动"
++  },
++  {
++    "name": "gemTargetGeo",
++    "type": "input-text",
++    "label": "岩 · 坚牢黄玉  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossGeo",
++    "type": "select",
++    "label": "岩 · 补刷首领（自动首选遗迹巨蛇）",
++    "options": [
++      "自动",
++      "遗迹巨蛇",
++      "守望者·堕天",
++      "无相之岩",
++      "实验性场力发生装置",
++      "蕴光月守宫",
++      "恒常机关阵列",
++      "魔像督军",
++      "古岩龙蜥"
++    ],
++    "default": "自动"
++  },
++  {
++    "name": "gemTargetDendro",
++    "type": "input-text",
++    "label": "草 · 生长碧翡  目标库存（留空跳过）\u000a碎屑-断片-块-完整，例如 1-9-9-6"
++  },
++  {
++    "name": "gemBossDendro",
++    "type": "select",
++    "label": "草 · 补刷首领（自动首选翠翎恐蕈）",
++    "options": [
++      "自动",
++      "翠翎恐蕈",
++      "无相之草",
++      "贪食匿叶龙山王",
++      "蕴光月幻蝶"
++    ],
++    "default": "自动"
++  }
++]
