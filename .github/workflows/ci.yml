@@ -1,0 +1,27 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch upstream scripts
+        run: git clone --depth 1 --no-checkout --branch release https://github.com/babalae/bettergi-scripts-list.git upstream
+      - name: Apply patches and validate JS and JSON
+        run: node build.cjs
+      - name: Test bag groups and UID isolation
+        run: node test.cjs
